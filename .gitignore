@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+
+# Environment & Secrets (NEVER commit credentials or real Wi-Fi/MQTT passwords)
+.env
+.env.local
+.env.*.local
+firmware/**/secrets.h
+
+# Calibration runtime dumps
+data/*.local.json
+
+# Arduino / PlatformIO build outputs
+**/build/
+*.bin
+*.elf
+*.map
+.pio/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
