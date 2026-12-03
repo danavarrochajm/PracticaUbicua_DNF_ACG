@@ -52,7 +52,9 @@ async function run() {
   const observer = mqtt.connect(`mqtt://${host}:${port}`, { reconnectPeriod: 300 });
   observer.on('message', (topic, payload) => console.log(`\nMQTT ${topic}\n${JSON.stringify(JSON.parse(payload.toString()), null, 2)}`));
   await Promise.all([white.initialize({ connectMqtt: true }), black.initialize({ connectMqtt: true })]);
-  await new Promise((resolve, reject) => observer.once('connect', resolve).once('error', reject));
+  if (!observer.connected) {
+    await new Promise((resolve, reject) => observer.once('connect', resolve).once('error', reject));
+  }
   observer.subscribe('chess/match/#');
   const matchId = process.env.MATCH_ID ?? 'mesa_01';
   await publish(observer, TOPICS.state(matchId), gameStartMessage({ match_id: matchId, white_board_id: 'tablero_A', black_board_id: 'tablero_B', time_control_sec: 600 }));
@@ -84,7 +86,8 @@ async function run() {
         console.log(`Removed wrong square → ${receiver.state}`);
       }
       if (step?.type === 'remove') await receiver.simulateLift(step.square);
-      for (const action of receiver.board.pendingRemoteMove.atomic_actions.moves) {
+      const pendingMoves = receiver.board.pendingRemoteMove.atomic_actions.moves;
+      for (const action of pendingMoves) {
         await receiver.simulateLift(action.from);
         await receiver.simulatePlace(action.to);
       }

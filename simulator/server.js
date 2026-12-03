@@ -26,13 +26,13 @@ function publish(client, topic, message) {
 
 export async function createSimulatorServer(options = {}) {
   const host = options.mqttHost ?? process.env.MQTT_HOST ?? '127.0.0.1';
-  const mqttPort = Number(options.mqttPort ?? process.env.MQTT_PORT ?? 1883);
+  let mqttPort = Number(options.mqttPort ?? process.env.MQTT_PORT ?? 1883);
   const httpPort = Number(options.httpPort ?? process.env.SIMULATOR_HTTP_PORT ?? 3000);
   const matchId = options.matchId ?? process.env.MATCH_ID ?? 'mesa_01';
   const useEmbedded = (options.useEmbeddedBroker ?? process.env.USE_EMBEDDED_BROKER) !== 'false';
   let broker = null;
   let brokerServer = null;
-  if (!(await brokerReachable(host, mqttPort))) {
+  if (mqttPort === 0 || !(await brokerReachable(host, mqttPort))) {
     if (!useEmbedded) throw new Error(`MQTT broker unavailable at ${host}:${mqttPort}`);
     broker = Aedes();
     brokerServer = createNetServer(broker.handle);
@@ -40,6 +40,7 @@ export async function createSimulatorServer(options = {}) {
       brokerServer.once('error', reject);
       brokerServer.listen(mqttPort, host, resolve);
     });
+    mqttPort = brokerServer.address().port;
   }
 
   const boards = {
@@ -126,13 +127,25 @@ export async function createSimulatorServer(options = {}) {
       if (action === 'error-demo') {
         const step = board.replication.nextStep();
         if (!step) throw new Error('No remote replication is pending');
-        const wrongSquare = Object.keys(board.board.livePhysicalOccupancy).find(square => !board.board.livePhysicalOccupancy[square] && square !== step.to && square !== step.from);
+        const preferred = step.from === 'e2' && step.to === 'e4' && !board.board.livePhysicalOccupancy.e3 ? 'e3' : null;
+        const wrongSquare = preferred ?? Object.keys(board.board.livePhysicalOccupancy).find(
+          sq => !board.board.livePhysicalOccupancy[sq] && sq !== step.to && sq !== step.from,
+        );
         if (!wrongSquare) throw new Error('No empty square available for error demo');
+        if (step.type === 'move' && board.board.livePhysicalOccupancy[step.from]) {
+          await board.simulateLift(step.from);
+        }
         return board.simulatePlace(wrongSquare);
       }
       if (action === 'restore') {
-        for (const [at, occupied] of Object.entries(board.board.confirmedPhysicalOccupancy)) board.hardware.setSquare(at, occupied);
-        return board.tickSensors();
+        for (const [at, occupied] of Object.entries(board.board.confirmedPhysicalOccupancy)) {
+          board.hardware.setSquare(at, occupied);
+        }
+        let result;
+        for (let i = 0; i < board.sensors.filterWindow; i++) {
+          result = await board.tickSensors();
+        }
+        return result;
       }
     }));
   }
@@ -144,10 +157,11 @@ export async function createSimulatorServer(options = {}) {
     else return res.status(404).json({ error: 'Unknown MQTT action' });
   }));
   await new Promise((resolve, reject) => httpServer.once('error', reject).listen(httpPort, options.httpHost ?? '127.0.0.1', resolve));
+  const address = httpServer.address();
   let closed = false;
   return {
     app, httpServer, wss, boards, observer, broker: { embedded: Boolean(broker), host, port: mqttPort },
-    address: httpServer.address(), snapshot,
+    address, httpPort: address.port, mqttPort, snapshot,
     async close() {
       if (closed) return;
       closed = true;
