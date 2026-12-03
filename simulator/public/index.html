@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dual Board · MQTT Simulator</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">DB</span><div><strong>DUAL BOARD</strong><small>MQTT · SENSOR LAB</small></div></div>
+    <div class="system-status"><span id="broker" class="badge">BROKER —</span><label class="match-field">MATCH <input id="match" value="mesa_01" aria-label="Match ID"></label><span id="sync" class="badge">SYNC —</span></div>
+    <div class="top-actions"><button id="start" class="primary">Iniciar partida</button><button id="reset">Reiniciar</button></div>
+  </header>
+  <main>
+    <aside class="guide"><span class="guide-dot"></span><b>Guía rápida</b><span>Haz el movimiento en el tablero activo. La otra placa recibe la jugada por MQTT y espera que repliques cada paso con sus sensores.</span></aside>
+    <section id="boards" class="boards"></section>
+    <section class="bottom-grid">
+      <article class="panel traffic-panel"><div class="section-heading"><div><span class="eyebrow">OBSERVABILIDAD</span><h2>Tráfico MQTT</h2></div><span class="live"><i></i> EN VIVO</span></div><div id="traffic" class="traffic"></div></article>
+      <article class="panel audit-panel"><div class="section-heading"><div><span class="eyebrow">CONTROLADOR</span><h2>Audit / FSM</h2></div><select id="audit-board"><option value="tablero_A">TABLERO A</option><option value="tablero_B">TABLERO B</option></select></div><div id="audit" class="audit"></div></article>
+    </section>
+  </main>
+  <dialog id="diagnostics"><div class="modal-head"><div><span class="eyebrow">SENSOR MATRIX</span><h2>Diagnóstico de 64 LDR</h2></div><button id="close-modal">Cerrar</button></div><div class="table-wrap"><table><thead><tr><th>Casilla</th><th>MUX</th><th>Canal</th><th>GPIO</th><th>mV</th><th>Umbral</th><th>Estado</th></tr></thead><tbody id="sensor-rows"></tbody></table></div></dialog>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
