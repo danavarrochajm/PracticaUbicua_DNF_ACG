@@ -30,6 +30,9 @@ export class DisplayManager {
   showLocalTurn(color = '', moveNumber = 0, isCheck = false) {
     return this.render(['TU TURNO', color.toUpperCase(), `JUGADA ${moveNumber}`, ...(isCheck ? ['JAQUE'] : [])], ['MOVER', 'PIEZA']);
   }
+  showGuidance(hint) {
+    return this.render(['MOVIMIENTO', 'INCOMPLETO'], [hint]);
+  }
   showLocalError(reason, restoreSquare) {
     return this.render(['ERROR', reason, 'RESTAURAR'], [restoreSquare ?? '?']);
   }

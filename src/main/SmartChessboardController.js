@@ -41,6 +41,7 @@ export class SmartChessboardController {
     this.seq = 0;
     this.matchId = this.config.MATCH_ID;
     this.playerColor = options.playerColor ?? 'white';
+    this.syncPhysicalToFen = options.syncPhysicalToFen ?? false;
     this.peerBoardId = null;
     this.running = false;
     this.lastError = null;
@@ -62,13 +63,23 @@ export class SmartChessboardController {
     await this.refreshDisplay();
     return this;
   }
-  async startGame({ match_id = this.matchId || 'local-match', player_color = this.playerColor, initial_fen } = {}) {
+  async startGame({ match_id = this.matchId || 'local-match', player_color = this.playerColor, initial_fen, syncPhysicalToFen = false } = {}) {
     this.matchId = match_id;
     this.playerColor = player_color;
     this.seq = 0;
     this.mqtt.resetConfirmedSeq?.(match_id);
     if (initial_fen) this.engine = new ChessEngine(initial_fen);
     this.board.engine = this.engine;
+    this.board.pendingRemoteMove = null;
+    this.board.pendingRemoteExpectedFen = null;
+    this.replication.clear();
+    if (initial_fen && syncPhysicalToFen) {
+      const occupancy = this.engine.boardOccupancy();
+      this.hardware.setOccupancyMap?.(occupancy);
+      const primed = await this.sensors.prime();
+      this.board.setPhysical(primed);
+      this.board.confirmedPhysicalOccupancy = { ...primed };
+    }
     this.board.record('MOVE_CONFIRMED', { initial: true });
     this.detector.reset(this.board.livePhysicalOccupancy);
     this.transition(this.engine.turn === player_color ? 'LOCAL_TURN' : 'WAIT_REMOTE_MOVE');
@@ -84,13 +95,13 @@ export class SmartChessboardController {
     if (message.event_type === 'game_start') {
       const color = message.white_board_id === this.config.BOARD_ID ? 'white'
         : message.black_board_id === this.config.BOARD_ID ? 'black' : null;
-      if (!color || (this.matchId && message.match_id !== this.matchId)) {
+      if (!color || (this.config.MATCH_ID && message.match_id !== this.config.MATCH_ID)) {
         this.transition(previousState);
         return { status: 'IGNORED' };
       }
       this.peerBoardId = color === 'white' ? message.black_board_id : message.white_board_id;
       this.board.record('MESSAGE_RECEIVED', { message });
-      await this.startGame({ match_id: message.match_id, player_color: color, initial_fen: message.initial_fen });
+      await this.startGame({ match_id: message.match_id, player_color: color, initial_fen: message.initial_fen, syncPhysicalToFen: this.syncPhysicalToFen });
       return { status: 'STARTED' };
     }
     if (message.event_type === 'resync_request') {
@@ -198,8 +209,10 @@ export class SmartChessboardController {
     if (this.state !== 'LOCAL_TURN' && this.state !== 'DETECT_LOCAL_MOVE') return { status: 'BLOCKED' };
     this.transition('DETECT_LOCAL_MOVE');
     const detected = this.detector.observe(events, occupancy, this.engine);
-    if (detected.status === 'CANCELED') { this.transition('LOCAL_TURN'); await this.refreshDisplay(); return detected; }
-    if (detected.status === 'NONE' || detected.status === 'INCOMPLETE') return detected;
+    this.detector.pendingHint = detected.status === 'INCOMPLETE' ? detected.hint ?? detected.candidates?.[0] ?? 'COMPLETAR MOVIMIENTO' : null;
+    if (detected.status === 'CANCELED') { this.detector.pendingHint = null; this.transition('LOCAL_TURN'); await this.refreshDisplay(); return detected; }
+    if (detected.status === 'NONE') return detected;
+    if (detected.status === 'INCOMPLETE') { await this.refreshDisplay(); return detected; }
     if (detected.status === 'ILLEGAL') {
       this.lastError = detected;
       this.transition('LOCAL_ERROR');
@@ -259,7 +272,29 @@ export class SmartChessboardController {
   async refreshDisplay() {
     if (this.state === 'LOCAL_TURN') return this.display.showLocalTurn(this.playerColor, Math.ceil(this.seq / 2), this.engine.isCheck());
     if (this.state === 'GAME_OVER') return this.display.showGameOver('PARTIDA FINALIZADA', this.engine.turn === 'white' ? 'black' : 'white');
+    if (['WAIT_GAME', 'WAIT_REMOTE_MOVE'].includes(this.state)) {
+      return this.display.showConnectionStatus({ wifiConnected: true, mqttConnected: this.mqtt.connected, matchId: this.matchId, boardId: this.config.BOARD_ID, color: this.playerColor, turn: this.engine.turn });
+    }
+    if (this.state === 'DETECT_LOCAL_MOVE' && this.detector.pendingHint) return this.display.showGuidance(this.detector.pendingHint);
     return this.display.showStep(this.replication.nextStep());
+  }
+  getBoardView() {
+    const diagnostics = this.sensors.diagnostics();
+    return {
+      status: this.getStatus(),
+      displays: { oledFrom: [...this.display.lines.first], oledTo: [...this.display.lines.second] },
+      logicalPieces: Object.fromEntries(this.engine.chess.board().flatMap((rank, row) => rank.map((piece, column) => [`${'abcdefgh'[column]}${8 - row}`, piece ? `${piece.color === 'w' ? 'w' : 'b'}${piece.type}` : null]))),
+      physicalOccupancy: { ...this.board.livePhysicalOccupancy },
+      confirmedPhysicalOccupancy: { ...this.board.confirmedPhysicalOccupancy },
+      discrepancies: this.board.diff(),
+      replicationStep: this.replication.nextStep(),
+      pendingRemoteMove: this.board.pendingRemoteMove,
+      lastConfirmedMove: this.board.lastConfirmedMove,
+      stateHistory: this.stateHistory.slice(-30),
+      auditLog: this.board.auditLog.slice(-40),
+      promotionPiece: this.detector.promotion,
+      sensorSummary: { lastScanUs: diagnostics.lastScanUs, faultySquares: diagnostics.faultySquares },
+    };
   }
   getStatus() {
     return {
