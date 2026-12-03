@@ -1,0 +1,25 @@
+{
+  "name": "iot-smart-chessboard",
+  "version": "2.0.0",
+  "description": "IoT Smart Chessboard — Sistema de dos tableros físicos sincronizados mediante MQTT (JSON v2.0), detección LDR, replicación física y firmware Beetle ESP32-C6",
+  "type": "module",
+  "main": "src/main/SmartChessboardController.js",
+  "scripts": {
+    "start": "node simulator/server.js",
+    "simulator": "node simulator/server.js",
+    "board": "node src/main/run_board.js",
+    "demo": "node simulator/cli_demo.js",
+    "test": "node --test tests/*.test.js",
+    "test:mosquitto": "MQTT_TEST_HOST=127.0.0.1 MQTT_TEST_PORT=1883 node --test tests/*.test.js",
+    "broker:up": "docker compose up -d mosquitto",
+    "broker:down": "docker compose down",
+    "firmware:build": "bash firmware/beetle_esp32c6/compile_firmware.sh"
+  },
+  "dependencies": {
+    "aedes": "^0.51.3",
+    "chess.js": "^1.0.0",
+    "express": "^4.21.2",
+    "mqtt": "^5.10.3",
+    "ws": "^8.18.0"
+  }
+}
